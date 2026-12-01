@@ -125,4 +125,16 @@ public class ApiSettings
 
     /// <summary>Hard timeout for a single install/uninstall process, in minutes.</summary>
     public int CommandTimeoutMinutes { get; set; } = 10;
+
+    /// <summary>Relative path the agent posts periodic screenshots to.</summary>
+    public string ScreenshotEndpoint { get; set; } = "/api/devices/screenshot";
+
+    /// <summary>Relative path the agent polls for screenshot interval configuration.</summary>
+    public string ScreenshotConfigEndpoint { get; set; } = "/api/devices/screenshot-config";
+
+    /// <summary>JPEG compression quality (1-100) for periodic screenshots ("medium" = 60).</summary>
+    public int ScreenshotQuality { get; set; } = 60;
+
+    /// <summary>Maximum pixel width for captured screenshots (scales down proportionally if larger).</summary>
+    public int ScreenshotMaxWidth { get; set; } = 1920;
 }

@@ -157,6 +157,7 @@ if (args.Contains("--usage-tracker"))
     // the user's desktop. This mode logs to a file (below), not the
     // console, so detach it immediately - nothing is lost.
     ConsoleWindowHelper.DetachConsole();
+    System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
 
     // Ensure only one usage-tracker / location-worker runs per user session
     // even when started by both HKLM\Run and the Scheduled Task or installer.
@@ -189,6 +190,8 @@ if (args.Contains("--usage-tracker"))
     // Branded "internet blocked - please sign in" page + system proxy, shown
     // while the require-login policy holds this session.
     trackerBuilder.Services.AddHostedService<BlockPageWorker>();
+    // Periodic medium-quality screenshot capture when configured for this device/user.
+    trackerBuilder.Services.AddHostedService<ScreenshotWorker>();
     trackerBuilder.Build().Run();
     return;
 }

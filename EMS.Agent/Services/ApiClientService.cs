@@ -139,7 +139,8 @@ public class ApiClientService : IApiClientService
                     result?.InactivityAlertSeconds ?? 0,
                     result?.LatestAgentVersion,
                     result?.UpdateDownloadUrl,
-                    result?.UpdateSha256);
+                    result?.UpdateSha256,
+                    result?.ScreenshotIntervalMinutes);
             }
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
@@ -260,12 +261,15 @@ public class ApiClientService : IApiClientService
         }
     }
 
-    public async Task SendPowerStateAsync(bool suspended, CancellationToken cancellationToken = default)
+    public async Task SendPowerStateAsync(bool suspended, CancellationToken cancellationToken = default) =>
+        await TrySendPowerStateAsync(suspended, cancellationToken);
+
+    public async Task<bool> TrySendPowerStateAsync(bool suspended, CancellationToken cancellationToken = default)
     {
         var token = await _tokenService.GetTokenAsync(cancellationToken);
         if (token is null)
         {
-            return;
+            return false;
         }
 
         var deviceId = await _deviceIdService.GetDeviceIdAsync(cancellationToken);
@@ -282,11 +286,13 @@ public class ApiClientService : IApiClientService
             using var response = await _httpClient.SendAsync(request, cancellationToken);
             _logger.LogDebug("Power-state beacon sent (suspended={Suspended}): {Status}.",
                 suspended, (int)response.StatusCode);
+            return response.IsSuccessStatusCode;
         }
         catch (Exception ex)
         {
             // Best-effort: the machine may suspend mid-request.
             _logger.LogDebug(ex, "Power-state beacon could not be delivered.");
+            return false;
         }
     }
 
@@ -297,12 +303,16 @@ public class ApiClientService : IApiClientService
         SendDeviceBeaconAsync(_settings.IdleAlertEndpoint, "idle-alert", cancellationToken);
 
     public async Task SendSessionEventAsync(
+        string eventType, string? detail = null, CancellationToken cancellationToken = default) =>
+        await TrySendSessionEventAsync(eventType, detail, cancellationToken);
+
+    public async Task<bool> TrySendSessionEventAsync(
         string eventType, string? detail = null, CancellationToken cancellationToken = default)
     {
         var token = await _tokenService.GetTokenAsync(cancellationToken);
         if (token is null)
         {
-            return;
+            return false;
         }
 
         var deviceId = await _deviceIdService.GetDeviceIdAsync(cancellationToken);
@@ -319,10 +329,12 @@ public class ApiClientService : IApiClientService
             using var response = await _httpClient.SendAsync(request, cancellationToken);
             _logger.LogDebug("Session-event beacon sent ({EventType}): {Status}.",
                 eventType, (int)response.StatusCode);
+            return response.IsSuccessStatusCode;
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Session-event beacon ({EventType}) could not be delivered.", eventType);
+            return false;
         }
     }
 
@@ -716,6 +728,87 @@ public class ApiClientService : IApiClientService
         }
     }
 
+    public async Task<ScreenshotConfigOutcome> GetScreenshotConfigAsync(CancellationToken cancellationToken = default)
+    {
+        var token = await _tokenService.GetTokenAsync(cancellationToken);
+        if (token is null)
+        {
+            return ScreenshotConfigOutcome.Failed;
+        }
+
+        var deviceId = await _deviceIdService.GetDeviceIdAsync(cancellationToken);
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, _settings.ScreenshotConfigEndpoint);
+            request.Headers.Add(DeviceAuthHeaders.DeviceId, deviceId);
+            request.Headers.Add(DeviceAuthHeaders.Token, token);
+
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogDebug("Screenshot config poll failed with status {StatusCode}.", (int)response.StatusCode);
+                return ScreenshotConfigOutcome.Failed;
+            }
+
+            var payload = await response.Content.ReadFromJsonAsync<ScreenshotConfigResponse>(cancellationToken);
+            return new ScreenshotConfigOutcome(true, payload?.IntervalMinutes);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogDebug(ex, "Screenshot config poll could not reach the EMS server.");
+            return ScreenshotConfigOutcome.Failed;
+        }
+    }
+
+    public async Task<bool> SendScreenshotAsync(
+        string imageB64, int width, int height, int fileSize, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(imageB64))
+        {
+            return false;
+        }
+
+        var token = await _tokenService.GetTokenAsync(cancellationToken);
+        if (token is null)
+        {
+            _logger.LogDebug("Screenshot upload skipped: agent has not registered yet.");
+            return false;
+        }
+
+        var deviceId = await _deviceIdService.GetDeviceIdAsync(cancellationToken);
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, _settings.ScreenshotEndpoint)
+            {
+                Content = JsonContent.Create(new { imageB64, width, height, fileSize })
+            };
+            request.Headers.Add(DeviceAuthHeaders.DeviceId, deviceId);
+            request.Headers.Add(DeviceAuthHeaders.Token, token);
+
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                _logger.LogInformation("Uploaded screenshot ({Width}x{Height}, {FileSize} bytes).", width, height, fileSize);
+                return true;
+            }
+
+            _logger.LogWarning("Screenshot upload failed with status {StatusCode}.", (int)response.StatusCode);
+            return false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogWarning(ex, "Screenshot upload could not reach the EMS server.");
+            return false;
+        }
+    }
+
+    private sealed class ScreenshotConfigResponse
+    {
+        public int? IntervalMinutes { get; set; }
+    }
+
     private static void TryDelete(string path)
     {
         try
@@ -809,5 +902,6 @@ public class ApiClientService : IApiClientService
         bool Success, string? Message, DateTime? ServerTime, bool UsbBlockingEnabled,
         bool StoreGatingEnabled, IReadOnlyList<string>? BlockedWebsites, bool RequireLoginEachStartup,
         int InactivityLockSeconds, int InactivityAlertSeconds,
-        string? LatestAgentVersion, string? UpdateDownloadUrl, string? UpdateSha256);
+        string? LatestAgentVersion, string? UpdateDownloadUrl, string? UpdateSha256,
+        int? ScreenshotIntervalMinutes);
 }

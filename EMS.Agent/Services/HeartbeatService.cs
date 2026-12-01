@@ -55,12 +55,13 @@ public class HeartbeatService : IHeartbeatService
 
             ApplyStorePolicy(outcome.StoreGatingEnabled);
 
-            // Persist the sign-in + inactivity policy so the per-user tracker/
-            // login window (separate processes) can act on it.
+            // Persist the sign-in + inactivity + screenshot policy so the per-user
+            // tracker / login window (separate processes) can act on it.
             _loginPolicyStore.Set(
                 outcome.RequireLoginEachStartup,
                 outcome.InactivityLockSeconds,
-                outcome.InactivityAlertSeconds);
+                outcome.InactivityAlertSeconds,
+                outcome.ScreenshotIntervalMinutes);
 
             // Auto-update: check if a newer version is available and trigger detached update
             if (!string.IsNullOrWhiteSpace(outcome.LatestAgentVersion) &&

@@ -29,13 +29,18 @@ public class LoginPolicyStore : ILoginPolicyStore
 
     public int InactivityAlertSeconds() => ReadDocument()?.InactivityAlertSeconds ?? 0;
 
-    public void Set(bool requireLoginEachStartup, int inactivityLockSeconds, int inactivityAlertSeconds)
+    public int? ScreenshotIntervalMinutes() => ReadDocument()?.ScreenshotIntervalMinutes;
+
+    public DateTime? UpdatedAtUtc() => ReadDocument()?.UpdatedAt;
+
+    public void Set(bool requireLoginEachStartup, int inactivityLockSeconds, int inactivityAlertSeconds, int? screenshotIntervalMinutes)
     {
         // Avoid rewriting (and churning the file ACL) when nothing changed.
         var current = ReadDocument();
         if (current?.RequireLoginEachStartup == requireLoginEachStartup
             && current?.InactivityLockSeconds == inactivityLockSeconds
-            && current?.InactivityAlertSeconds == inactivityAlertSeconds)
+            && current?.InactivityAlertSeconds == inactivityAlertSeconds
+            && current?.ScreenshotIntervalMinutes == screenshotIntervalMinutes)
         {
             return;
         }
@@ -49,13 +54,15 @@ public class LoginPolicyStore : ILoginPolicyStore
                 RequireLoginEachStartup = requireLoginEachStartup,
                 InactivityLockSeconds = inactivityLockSeconds,
                 InactivityAlertSeconds = inactivityAlertSeconds,
+                ScreenshotIntervalMinutes = screenshotIntervalMinutes,
                 UpdatedAt = DateTime.UtcNow
             };
 
             UserWritableFile.WriteAllText(_filePath, JsonSerializer.Serialize(document, SerializerOptions));
             _logger.LogInformation(
-                "Login policy updated: requireLoginEachStartup={Value}, inactivityLock={Lock}s, inactivityAlert={Alert}s.",
-                requireLoginEachStartup, inactivityLockSeconds, inactivityAlertSeconds);
+                "Login policy updated: requireLoginEachStartup={Value}, inactivityLock={Lock}s, inactivityAlert={Alert}s, screenshotInterval={ScreenshotMinutes}m.",
+                requireLoginEachStartup, inactivityLockSeconds, inactivityAlertSeconds,
+                screenshotIntervalMinutes?.ToString() ?? "off");
         }
         catch (Exception ex)
         {
@@ -93,6 +100,8 @@ public class LoginPolicyStore : ILoginPolicyStore
         public int InactivityLockSeconds { get; set; }
 
         public int InactivityAlertSeconds { get; set; }
+
+        public int? ScreenshotIntervalMinutes { get; set; }
 
         public DateTime UpdatedAt { get; set; }
     }

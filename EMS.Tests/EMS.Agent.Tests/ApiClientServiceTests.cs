@@ -29,6 +29,8 @@ public class ApiClientServiceTests
             BaseUrl = "https://localhost:9999",
             RegisterEndpoint = "/api/devices/register",
             HeartbeatEndpoint = "/api/devices/heartbeat",
+            ScreenshotEndpoint = "/api/devices/screenshot",
+            ScreenshotConfigEndpoint = "/api/devices/screenshot-config",
             MaxRetryAttempts = 3,
             RetryDelaySeconds = 0
         });
@@ -194,6 +196,70 @@ public class ApiClientServiceTests
         Assert.Equal("abc123", result.UpdateSha256);
     }
 
+    [Fact]
+    public async Task SendHeartbeatAsync_ReturnsScreenshotIntervalFromServer()
+    {
+        await _tokenService.SaveTokenAsync(TestDeviceId, "token-abc");
+        var handler = new SequenceHandler(JsonResponse(HttpStatusCode.OK,
+            """{"success":true,"message":"Heartbeat received","screenshotIntervalMinutes":15}"""));
+
+        var result = await CreateService(handler).SendHeartbeatAsync(new HeartbeatModel());
+
+        Assert.True(result.Success);
+        Assert.Equal(15, result.ScreenshotIntervalMinutes);
+    }
+
+    [Fact]
+    public async Task GetScreenshotConfigAsync_WithToken_ReturnsInterval()
+    {
+        await _tokenService.SaveTokenAsync(TestDeviceId, "token-abc");
+        var handler = new SequenceHandler(JsonResponse(HttpStatusCode.OK,
+            """{"intervalMinutes":30}"""));
+
+        var result = await CreateService(handler).GetScreenshotConfigAsync();
+
+        Assert.True(result.Success);
+        Assert.Equal(30, result.IntervalMinutes);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal(TestDeviceId, request.Headers.GetValues(DeviceAuthHeaders.DeviceId).Single());
+        Assert.Equal("token-abc", request.Headers.GetValues(DeviceAuthHeaders.Token).Single());
+    }
+
+    [Fact]
+    public async Task GetScreenshotConfigAsync_NullInterval_ReturnsSuccessWithNull()
+    {
+        await _tokenService.SaveTokenAsync(TestDeviceId, "token-abc");
+        var handler = new SequenceHandler(JsonResponse(HttpStatusCode.OK,
+            """{"intervalMinutes":null}"""));
+
+        var result = await CreateService(handler).GetScreenshotConfigAsync();
+
+        Assert.True(result.Success);
+        Assert.Null(result.IntervalMinutes);
+    }
+
+    [Fact]
+    public async Task SendScreenshotAsync_WithToken_PostsExpectedPayload()
+    {
+        await _tokenService.SaveTokenAsync(TestDeviceId, "token-abc");
+        var handler = new SequenceHandler(JsonResponse(HttpStatusCode.OK,
+            """{"success":true,"id":"1"}"""));
+
+        var ok = await CreateService(handler).SendScreenshotAsync("AQID", 1280, 720, 3);
+
+        Assert.True(ok);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(TestDeviceId, request.Headers.GetValues(DeviceAuthHeaders.DeviceId).Single());
+        Assert.Equal("token-abc", request.Headers.GetValues(DeviceAuthHeaders.Token).Single());
+        var body = Assert.Single(handler.RequestBodies) ?? string.Empty;
+        Assert.Contains("\"imageB64\":\"AQID\"", body);
+        Assert.Contains("\"width\":1280", body);
+        Assert.Contains("\"height\":720", body);
+        Assert.Contains("\"fileSize\":3", body);
+    }
+
     private sealed class InMemoryTokenService : IDeviceTokenService
     {
         private string? _token;
@@ -230,18 +296,26 @@ public class ApiClientServiceTests
 
         public List<HttpRequestMessage> Requests { get; } = new();
 
+        public List<string?> RequestBodies { get; } = new();
+
         public SequenceHandler(params HttpResponseMessage[] responses)
             => _responses = new Queue<HttpResponseMessage>(responses);
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             CallCount++;
             Requests.Add(request);
+            RequestBodies.Add(request.Content is null
+                ? null
+                : await request.Content.ReadAsStringAsync(cancellationToken));
 
-            return _responses.Count > 0
-                ? Task.FromResult(_responses.Dequeue())
-                : Task.FromException<HttpResponseMessage>(new HttpRequestException("Connection refused"));
+            if (_responses.Count > 0)
+            {
+                return _responses.Dequeue();
+            }
+
+            throw new HttpRequestException("Connection refused");
         }
     }
 }

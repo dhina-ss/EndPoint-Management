@@ -49,6 +49,7 @@ OutputDir=output
 OutputBaseFilename=TheLanceEMSSetup
 Compression=lzma2
 SolidCompression=yes
+
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -165,9 +166,9 @@ begin
   Memo.Lines.Add('');
   Memo.Lines.Add('3. Monitoring and data collection. When activated, the Software runs a background');
   Memo.Lines.Add('   service that may collect and report device inventory, installed and used applications,');
-  Memo.Lines.Add('   network usage, working hours, approximate and GPS location, and security (antivirus)');
-  Memo.Lines.Add('   status, and may enforce policies such as USB blocking and website filtering. This data');
-  Memo.Lines.Add('   is sent to the administering organization''s management dashboard.');
+  Memo.Lines.Add('   network usage, working hours, periodic screenshots, approximate and GPS location, and');
+  Memo.Lines.Add('   security (antivirus) status, and may enforce policies such as USB blocking and website');
+  Memo.Lines.Add('   filtering. This data is sent to the administering organization''s management dashboard.');
   Memo.Lines.Add('');
   Memo.Lines.Add('4. Activation. The Software remains inactive until an authorized user signs in with a');
   Memo.Lines.Add('   valid license key and employee credentials.');

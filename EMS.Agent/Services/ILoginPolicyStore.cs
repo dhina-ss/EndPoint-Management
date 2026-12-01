@@ -22,6 +22,16 @@ public interface ILoginPolicyStore
     /// </summary>
     int InactivityAlertSeconds();
 
+    /// <summary>
+    /// Periodic screenshot capture interval in minutes, or null when disabled.
+    /// </summary>
+    int? ScreenshotIntervalMinutes();
+
+    /// <summary>
+    /// UTC timestamp when the policy file was last persisted, or null if none.
+    /// </summary>
+    DateTime? UpdatedAtUtc();
+
     /// <summary>Persists the latest policy values received from the server.</summary>
-    void Set(bool requireLoginEachStartup, int inactivityLockSeconds, int inactivityAlertSeconds);
+    void Set(bool requireLoginEachStartup, int inactivityLockSeconds, int inactivityAlertSeconds, int? screenshotIntervalMinutes);
 }

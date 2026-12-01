@@ -40,8 +40,14 @@ public interface IApiClientService
     /// </summary>
     Task SendPowerStateAsync(bool suspended, CancellationToken cancellationToken = default);
 
-    /// <summary>Best-effort session lifecycle beacon (login, logoff, lock, unlock).</summary>
+    /// <summary>Best-effort power-state beacon returning whether delivery succeeded.</summary>
+    Task<bool> TrySendPowerStateAsync(bool suspended, CancellationToken cancellationToken = default);
+
+    /// <summary>Best-effort session lifecycle beacon (login, logoff, lock, unlock, shutdown).</summary>
     Task SendSessionEventAsync(string eventType, string? detail = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Best-effort session lifecycle beacon returning whether delivery succeeded.</summary>
+    Task<bool> TrySendSessionEventAsync(string eventType, string? detail = null, CancellationToken cancellationToken = default);
 
     /// <summary>Best-effort beacon that the workstation was auto-locked after inactivity.</summary>
     Task SendIdleLockAsync(CancellationToken cancellationToken = default);
@@ -94,6 +100,26 @@ public interface IApiClientService
     /// </summary>
     Task<bool> DownloadFileAsync(
         string downloadUrl, string destinationPath, string? expectedSha256 = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Polls the server for this device's configured screenshot capture interval in minutes.
+    /// Returns Success=false when the call failed (e.g. offline/unregistered).
+    /// </summary>
+    Task<ScreenshotConfigOutcome> GetScreenshotConfigAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Uploads a base64-encoded JPEG screenshot for this device. Returns true on success.
+    /// </summary>
+    Task<bool> SendScreenshotAsync(
+        string imageB64, int width, int height, int fileSize, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Result of polling <c>/api/devices/screenshot-config</c>.
+/// </summary>
+public sealed record ScreenshotConfigOutcome(bool Success, int? IntervalMinutes)
+{
+    public static readonly ScreenshotConfigOutcome Failed = new(false, null);
 }
 
 /// <summary>
@@ -110,7 +136,8 @@ public sealed record HeartbeatOutcome(
     int InactivityAlertSeconds,
     string? LatestAgentVersion = null,
     string? UpdateDownloadUrl = null,
-    string? UpdateSha256 = null)
+    string? UpdateSha256 = null,
+    int? ScreenshotIntervalMinutes = null)
 {
     public static readonly HeartbeatOutcome Failed =
         new(false, false, false, Array.Empty<string>(), false, 0, 0);
