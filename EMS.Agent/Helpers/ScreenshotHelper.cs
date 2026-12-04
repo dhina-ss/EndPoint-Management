@@ -48,7 +48,7 @@ public static class ScreenshotHelper
         catch (Exception ex)
         {
             // Common when workstation is locked, on secure desktop (UAC), or headless.
-            logger?.LogDebug(ex, "Screen capture skipped (desktop unavailable).");
+            logger?.LogWarning(ex, "Screen capture skipped (desktop unavailable).");
             return null;
         }
     }

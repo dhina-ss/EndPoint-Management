@@ -69,6 +69,19 @@ public static class ServiceCollectionExtensions
         // the server directly, even while internet is blocked for browsers.
         .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { UseProxy = false });
 
+        services.AddHttpClient("InstallerDownload", (serviceProvider, client) =>
+        {
+            var settings = serviceProvider.GetRequiredService<IOptions<ApiSettings>>().Value;
+
+            if (!string.IsNullOrWhiteSpace(settings.BaseUrl))
+            {
+                client.BaseAddress = new Uri(settings.BaseUrl);
+            }
+
+            client.Timeout = TimeSpan.FromMinutes(Math.Max(1, settings.DownloadTimeoutMinutes));
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { UseProxy = false });
+
         return services;
     }
 }

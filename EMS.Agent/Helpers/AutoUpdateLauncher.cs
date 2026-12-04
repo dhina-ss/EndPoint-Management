@@ -24,14 +24,16 @@ public static class AutoUpdateLauncher
             }
 
             var scriptPath = Path.Combine(updateDir, "apply-update.cmd");
+            var logPath = Path.Combine(updateDir, "setup.log");
 
-            // We give the running service 4 seconds to finish logging and release handles,
-            // then invoke the Inno Setup installer silently. Once completed, clean up.
+            // Give the running service ~4 seconds to finish logging and release handles.
+            // Use ping instead of timeout.exe because timeout.exe exits immediately in
+            // non-interactive Session 0 (where stdin is redirected).
             var scriptContent = $@"@echo off
 setlocal
-timeout /t 4 /nobreak >nul
-""{installerPath}"" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
-timeout /t 5 /nobreak >nul
+ping -n 5 127.0.0.1 >nul
+""{installerPath}"" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG=""{logPath}""
+ping -n 6 127.0.0.1 >nul
 if exist ""{installerPath}"" del /f /q ""{installerPath}""
 (goto) 2>nul & del /f /q ""%~f0"" & exit
 ";

@@ -137,4 +137,7 @@ public class ApiSettings
 
     /// <summary>Maximum pixel width for captured screenshots (scales down proportionally if larger).</summary>
     public int ScreenshotMaxWidth { get; set; } = 1920;
+
+    /// <summary>HTTP timeout in minutes for large binary downloads (agent auto-updates and packages).</summary>
+    public int DownloadTimeoutMinutes { get; set; } = 10;
 }

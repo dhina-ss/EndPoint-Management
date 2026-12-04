@@ -22,20 +22,26 @@ public class ApiClientService : IApiClientService
     private readonly IDeviceTokenService _tokenService;
     private readonly IDeviceIdService _deviceIdService;
     private readonly ILogger<ApiClientService> _logger;
+    private readonly IHttpClientFactory? _httpClientFactory;
 
     public ApiClientService(
         HttpClient httpClient,
         IOptions<ApiSettings> settings,
         IDeviceTokenService tokenService,
         IDeviceIdService deviceIdService,
-        ILogger<ApiClientService> logger)
+        ILogger<ApiClientService> logger,
+        IHttpClientFactory? httpClientFactory = null)
     {
         _httpClient = httpClient;
         _settings = settings.Value;
         _tokenService = tokenService;
         _deviceIdService = deviceIdService;
         _logger = logger;
+        _httpClientFactory = httpClientFactory;
     }
+
+    private HttpClient GetDownloadClient()
+        => _httpClientFactory?.CreateClient("InstallerDownload") ?? _httpClient;
 
     public async Task<bool> RegisterDeviceAsync(DeviceInventoryModel inventory, CancellationToken cancellationToken = default)
     {
@@ -616,11 +622,12 @@ public class ApiClientService : IApiClientService
 
         try
         {
+            var downloadClient = GetDownloadClient();
             using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
             request.Headers.Add(DeviceAuthHeaders.DeviceId, deviceId);
             request.Headers.Add(DeviceAuthHeaders.Token, token);
 
-            using var response = await _httpClient.SendAsync(
+            using var response = await downloadClient.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
@@ -668,9 +675,10 @@ public class ApiClientService : IApiClientService
 
         try
         {
+            var downloadClient = GetDownloadClient();
             var uri = Uri.IsWellFormedUriString(downloadUrl, UriKind.Absolute)
                 ? new Uri(downloadUrl)
-                : new Uri(_httpClient.BaseAddress ?? new Uri("http://localhost"), downloadUrl);
+                : new Uri(downloadClient.BaseAddress ?? _httpClient.BaseAddress ?? new Uri("http://localhost"), downloadUrl);
 
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             if (!string.IsNullOrEmpty(deviceId))
@@ -682,7 +690,7 @@ public class ApiClientService : IApiClientService
                 request.Headers.Add(DeviceAuthHeaders.Token, token);
             }
 
-            using var response = await _httpClient.SendAsync(
+            using var response = await downloadClient.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
