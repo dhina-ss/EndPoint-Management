@@ -53,6 +53,8 @@ SolidCompression=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=no
+RestartApplications=no
 WizardStyle=modern
 ; The Lance (TL) branding on the setup and Add/Remove Programs entry.
 SetupIconFile=TheLance.ico
@@ -102,6 +104,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; read-only for the signed-in user. S-1-5-32-545 = the built-in Users group.
 Filename: "{sys}\icacls.exe"; Parameters: """{commonappdata}\EMS.Agent"" /grant *S-1-5-32-545:(OI)(CI)M /T /C /Q"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "create {#MyServiceName} binPath= ""{app}\{#MyAppExeName}"" start= auto DisplayName= ""{#MyServiceDisplayName}"""; Flags: runhidden
+Filename: "{sys}\sc.exe"; Parameters: "config {#MyServiceName} binPath= ""{app}\{#MyAppExeName}"" start= auto DisplayName= ""{#MyServiceDisplayName}"""; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "description {#MyServiceName} ""Collects device inventory and heartbeat data for The Lance Endpoint."""; Flags: runhidden
 ; Restart automatically if the service ever crashes (3 restarts, 1 min apart, reset counter daily).
 Filename: "{sys}\sc.exe"; Parameters: "failure {#MyServiceName} reset= 86400 actions= restart/60000/restart/60000/restart/60000"; Flags: runhidden
@@ -346,6 +349,18 @@ begin
     Log('Could not retire the old exe; the file copy may fail if it is locked.');
 end;
 
+procedure StopServiceForUpgrade();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\sc.exe'), 'stop {#MyServiceName}', '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // Wait for SCM to transition to stopped; do NOT sc delete during upgrade
+  // (sc delete can leave the service in DELETE_PENDING / error 1072 when
+  // sc create runs seconds later on busy servers or domain machines).
+  Sleep(5000);
+end;
+
 procedure StopAndDeleteService();
 var
   ResultCode: Integer;
@@ -362,28 +377,29 @@ begin
 end;
 
 // Kills any running usage-tracker (or lingering service) process so the exe
-// is not locked when files are replaced. The Scheduled Task registration
-// itself is left in place; RegisterUsageTrackerTask (below) re-registers
-// and restarts it once the new exe is in place.
+// is not locked when files are replaced. Avoids /T so a child updater or
+// pushed installer is never killed mid-upgrade.
 procedure StopUsageTrackerProcess();
 var
   ResultCode: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#MyAppExeName} /T', '',
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#MyAppExeName}', '',
     SW_HIDE, ewWaitUntilTerminated, ResultCode);
   // Killing a process is asynchronous too; give Windows time to release the
   // file handle so the file copy that follows can overwrite the exe.
   Sleep(2500);
 end;
 
-// Upgrade path: remove the running service and any tracker process before
-// files are replaced; the [Run] section re-creates the service afterwards,
-// and RegisterUsageTrackerTask (below) re-registers and restarts the task.
+// Upgrade path: stop the running service and any tracker process before
+// files are replaced; the [Run] section configures & starts the service
+// afterwards, and RegisterUsageTrackerTask re-registers/restarts the task.
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
 begin
   if CurStep = ssInstall then
   begin
-    StopAndDeleteService();
+    StopServiceForUpgrade();
     StopUsageTrackerProcess();
     // Even after stopping, a lingering handle can keep the exe locked; rename
     // it aside so the new build is guaranteed to be written.
@@ -393,6 +409,9 @@ begin
 
   if CurStep = ssPostInstall then
   begin
+    // Remove the temporary auto-update scheduled task if this install came from it.
+    Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "EMSAgentAutoUpdate" /F', '',
+      SW_HIDE, ewWaitUntilTerminated, ResultCode);
     RegisterUsageTrackerTask();
     // If the download bundle placed a license.key next to the installer, copy
     // it so the agent knows its tenant/policy before the first activation.

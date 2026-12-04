@@ -680,34 +680,29 @@ public class ApiClientService : IApiClientService
                 ? new Uri(downloadUrl)
                 : new Uri(downloadClient.BaseAddress ?? _httpClient.BaseAddress ?? new Uri("http://localhost"), downloadUrl);
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            if (!string.IsNullOrEmpty(deviceId))
+            bool ok;
+            try
             {
-                request.Headers.Add(DeviceAuthHeaders.DeviceId, deviceId);
+                ok = await TryDownloadWithClientAsync(
+                    downloadClient, uri, deviceId, token, destinationPath, downloadUrl, cancellationToken);
             }
-            if (!string.IsNullOrEmpty(token))
+            catch (HttpRequestException) when (_httpClientFactory is not null)
             {
-                request.Headers.Add(DeviceAuthHeaders.Token, token);
+                // Domain/server environments sometimes require the corporate system proxy.
+                using var proxyHandler = new HttpClientHandler { UseProxy = true };
+                using var proxyClient = new HttpClient(proxyHandler)
+                {
+                    BaseAddress = downloadClient.BaseAddress,
+                    Timeout = downloadClient.Timeout
+                };
+                ok = await TryDownloadWithClientAsync(
+                    proxyClient, uri, deviceId, token, destinationPath, downloadUrl, cancellationToken);
             }
 
-            using var response = await downloadClient.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            if (!ok)
             {
-                _logger.LogWarning("Download failed with status {StatusCode} from {Url}.", (int)response.StatusCode, downloadUrl);
+                TryDelete(destinationPath);
                 return false;
-            }
-
-            var dir = Path.GetDirectoryName(destinationPath);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-
-            await using (var httpStream = await response.Content.ReadAsStreamAsync(cancellationToken))
-            await using (var fileStream = File.Create(destinationPath))
-            {
-                await httpStream.CopyToAsync(fileStream, cancellationToken);
             }
 
             if (!string.IsNullOrWhiteSpace(expectedSha256))
@@ -734,6 +729,40 @@ public class ApiClientService : IApiClientService
             TryDelete(destinationPath);
             return false;
         }
+    }
+
+    private async Task<bool> TryDownloadWithClientAsync(
+        HttpClient client, Uri uri, string? deviceId, string? token,
+        string destinationPath, string downloadUrl, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        if (!string.IsNullOrEmpty(deviceId))
+        {
+            request.Headers.Add(DeviceAuthHeaders.DeviceId, deviceId);
+        }
+        if (!string.IsNullOrEmpty(token))
+        {
+            request.Headers.Add(DeviceAuthHeaders.Token, token);
+        }
+
+        using var response = await client.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Download failed with status {StatusCode} from {Url}.", (int)response.StatusCode, downloadUrl);
+            return false;
+        }
+
+        var dir = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        await using var httpStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        await using var fileStream = File.Create(destinationPath);
+        await httpStream.CopyToAsync(fileStream, cancellationToken);
+        return true;
     }
 
     public async Task<ScreenshotConfigOutcome> GetScreenshotConfigAsync(CancellationToken cancellationToken = default)

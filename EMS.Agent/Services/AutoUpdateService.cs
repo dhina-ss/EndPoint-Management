@@ -24,6 +24,47 @@ public class AutoUpdateService : IAutoUpdateService
     {
         _apiClient = apiClient;
         _logger = logger;
+        CleanupOldInstallers();
+    }
+
+    private void CleanupOldInstallers()
+    {
+        try
+        {
+            var updatesDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "EMS.Agent", "updates");
+            if (!Directory.Exists(updatesDir))
+            {
+                return;
+            }
+
+            foreach (var file in Directory.GetFiles(updatesDir, "TheLanceEMSSetup-*.exe"))
+            {
+                // Keep anything newer than CurrentVersion in case an install is pending.
+                var name = Path.GetFileNameWithoutExtension(file);
+                var verPart = name.StartsWith("TheLanceEMSSetup-", StringComparison.OrdinalIgnoreCase)
+                    ? name["TheLanceEMSSetup-".Length..]
+                    : null;
+                if (!IsNewerVersion(verPart, CurrentVersion))
+                {
+                    try { File.Delete(file); } catch { /* locked by running setup */ }
+                }
+            }
+
+            foreach (var stale in new[] { "apply-update.cmd", "update-task.xml" })
+            {
+                var p = Path.Combine(updatesDir, stale);
+                if (File.Exists(p))
+                {
+                    try { File.Delete(p); } catch { }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not clean up old update installers.");
+        }
     }
 
     public void CheckAndTriggerUpdate(string? latestVersion, string? downloadUrl, string? expectedSha256)
