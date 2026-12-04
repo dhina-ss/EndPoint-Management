@@ -44,4 +44,41 @@ public class AutoUpdateServiceTests
             doc.Descendants(ns + "Arguments").Single().Value);
         Assert.DoesNotContain("cmd.exe", xml, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void BuildSetupArguments_DefaultsAndPreservesCustomArgs()
+    {
+        var logPath = @"C:\ProgramData\EMS.Agent\updates\setup.log";
+
+        var defaults = AutoUpdateLauncher.BuildSetupArguments(null, logPath);
+        Assert.Contains("/VERYSILENT", defaults);
+        Assert.Contains($"/LOG=\"{logPath}\"", defaults);
+
+        var custom = AutoUpdateLauncher.BuildSetupArguments("/SILENT /NORESTART", logPath);
+        Assert.Equal($"/SILENT /NORESTART /LOG=\"{logPath}\"", custom);
+
+        var customWithLog = AutoUpdateLauncher.BuildSetupArguments("/VERYSILENT /LOG=\"C:\\custom.log\"", logPath);
+        Assert.Equal("/VERYSILENT /LOG=\"C:\\custom.log\"", customWithLog);
+    }
+
+    [Theory]
+    [InlineData("The Lance Endpoint", true)]
+    [InlineData("The Lance Endpoint Setup", true)]
+    [InlineData("TheLanceEMSSetup-1.0.37.exe", true)]
+    [InlineData("Google Chrome", false)]
+    [InlineData(null, false)]
+    public void IsSelfAgentName_MatchesAgentInstallersOnly(string? name, bool expected)
+    {
+        Assert.Equal(expected, CommandExecutionService.IsSelfAgentName(name));
+    }
+
+    [Fact]
+    public void IsSelfAgentInstaller_ExcludesMsiPackages()
+    {
+        Assert.False(CommandExecutionService.IsSelfAgentInstaller(
+            @"C:\nonexistent\installer.msi", "msi", "The Lance Endpoint"));
+        Assert.True(CommandExecutionService.IsSelfAgentInstaller(
+            @"C:\nonexistent\setup.exe", "exe", "The Lance Endpoint"));
+    }
 }

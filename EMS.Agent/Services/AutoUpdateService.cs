@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using EMS.Agent.Helpers;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EMS.Agent.Services;
 
@@ -12,17 +14,17 @@ public class AutoUpdateService : IAutoUpdateService
 
     private static readonly TimeSpan RetryCooldown = TimeSpan.FromMinutes(10);
 
-    private readonly IApiClientService _apiClient;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<AutoUpdateService> _logger;
 
     private int _isUpdating = 0;
     private DateTime _lastAttemptUtc = DateTime.MinValue;
 
     public AutoUpdateService(
-        IApiClientService apiClient,
+        IServiceScopeFactory scopeFactory,
         ILogger<AutoUpdateService> logger)
     {
-        _apiClient = apiClient;
+        _scopeFactory = scopeFactory;
         _logger = logger;
         CleanupOldInstallers();
     }
@@ -41,8 +43,14 @@ public class AutoUpdateService : IAutoUpdateService
 
             foreach (var file in Directory.GetFiles(updatesDir, "TheLanceEMSSetup-*.exe"))
             {
-                // Keep anything newer than CurrentVersion in case an install is pending.
                 var name = Path.GetFileNameWithoutExtension(file);
+                if (name.StartsWith("TheLanceEMSSetup-pushed-", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Delete(file); } catch { /* locked by running setup */ }
+                    continue;
+                }
+
+                // Keep anything newer than CurrentVersion in case an install is pending.
                 var verPart = name.StartsWith("TheLanceEMSSetup-", StringComparison.OrdinalIgnoreCase)
                     ? name["TheLanceEMSSetup-".Length..]
                     : null;
@@ -130,19 +138,50 @@ public class AutoUpdateService : IAutoUpdateService
 
         var installerPath = Path.Combine(updatesDir, $"TheLanceEMSSetup-{latestVersion}.exe");
 
-        _logger.LogInformation("Downloading auto-update installer from {Url} to {Path}...", downloadUrl, installerPath);
+        var ready = await IsExistingInstallerValidAsync(installerPath, expectedSha256);
+        if (ready)
+        {
+            _logger.LogInformation("Reusing verified cached auto-update installer at {Path}.", installerPath);
+        }
+        else
+        {
+            _logger.LogInformation("Downloading auto-update installer from {Url} to {Path}...", downloadUrl, installerPath);
+            using var scope = _scopeFactory.CreateScope();
+            var apiClient = scope.ServiceProvider.GetRequiredService<IApiClientService>();
+            ready = await apiClient.DownloadFileAsync(
+                downloadUrl, installerPath, expectedSha256, CancellationToken.None);
+        }
 
-        var downloaded = await _apiClient.DownloadFileAsync(
-            downloadUrl, installerPath, expectedSha256, CancellationToken.None);
-
-        if (!downloaded)
+        if (!ready)
         {
             _logger.LogWarning("Auto-update download failed for version {LatestVersion}.", latestVersion);
             return;
         }
 
-        _logger.LogInformation("Downloaded auto-update installer successfully. Launching detached installer...");
-        AutoUpdateLauncher.Launch(installerPath, _logger);
+        _logger.LogInformation("Auto-update installer ready. Launching detached installer...");
+        if (!AutoUpdateLauncher.Launch(installerPath, _logger))
+        {
+            _logger.LogError("Auto-update installer failed to launch for version {LatestVersion}.", latestVersion);
+        }
+    }
+
+    private static async Task<bool> IsExistingInstallerValidAsync(string path, string? expectedSha256)
+    {
+        if (!File.Exists(path) || string.IsNullOrWhiteSpace(expectedSha256))
+        {
+            return false;
+        }
+
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream)).ToLowerInvariant();
+            return string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static bool IsNewerVersion(string? latestStr, string currentStr)

@@ -23,7 +23,7 @@ public static class AutoUpdateLauncher
     private const uint CREATE_NO_WINDOW = 0x08000000;
     private const uint CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
 
-    public static bool Launch(string installerPath, ILogger logger)
+    public static bool Launch(string installerPath, ILogger logger, string? customArguments = null)
     {
         try
         {
@@ -36,20 +36,35 @@ public static class AutoUpdateLauncher
             }
 
             var logPath = Path.Combine(updateDir, "setup.log");
-            var arguments = $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG=\"{logPath}\"";
+            var arguments = BuildSetupArguments(customArguments, logPath);
+            WriteLauncherLog(updateDir, $"Launching installer '{installerPath}' with args: {arguments}");
 
             if (TryLaunchViaScheduledTask(updateDir, installerPath, arguments, logger))
             {
                 return true;
             }
 
-            return TryLaunchDetachedDirect(installerPath, arguments, updateDir, logger);
+            return TryLaunchDetachedDirect(updateDir, installerPath, arguments, logger);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to launch auto-update installer at {InstallerPath}.", installerPath);
             return false;
         }
+    }
+
+    public static string BuildSetupArguments(string? customArguments, string logPath)
+    {
+        var baseArgs = string.IsNullOrWhiteSpace(customArguments)
+            ? "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
+            : customArguments.Trim();
+
+        if (!baseArgs.Contains("/LOG", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{baseArgs} /LOG=\"{logPath}\"";
+        }
+
+        return baseArgs;
     }
 
     public static string BuildScheduledTaskXml(string installerPath, string arguments)
@@ -96,11 +111,15 @@ public static class AutoUpdateLauncher
             File.WriteAllText(xmlPath, BuildScheduledTaskXml(installerPath, arguments), Encoding.Unicode);
 
             var schtasks = Path.Combine(Environment.SystemDirectory, "schtasks.exe");
+            // Stop any lingering previous update task instance so /Run is never ignored.
+            _ = RunShortProcess(schtasks, $"/End /TN \"{UpdateTaskName}\"");
+
             var (createCode, createOut) = RunShortProcess(
                 schtasks, $"/Create /TN \"{UpdateTaskName}\" /XML \"{xmlPath}\" /F");
 
             if (createCode != 0)
             {
+                WriteLauncherLog(updateDir, $"schtasks /Create failed ({createCode}): {createOut}");
                 logger.LogWarning("schtasks /Create for {Task} failed ({Code}): {Output}",
                     UpdateTaskName, createCode, createOut);
                 return false;
@@ -109,24 +128,27 @@ public static class AutoUpdateLauncher
             var (runCode, runOut) = RunShortProcess(schtasks, $"/Run /TN \"{UpdateTaskName}\"");
             if (runCode != 0)
             {
+                WriteLauncherLog(updateDir, $"schtasks /Run failed ({runCode}): {runOut}");
                 logger.LogWarning("schtasks /Run for {Task} failed ({Code}): {Output}",
                     UpdateTaskName, runCode, runOut);
                 return false;
             }
 
+            WriteLauncherLog(updateDir, $"Scheduled task '{UpdateTaskName}' started: {runOut}");
             logger.LogInformation("Scheduled auto-update task {Task} started for {InstallerPath}.",
                 UpdateTaskName, installerPath);
             return true;
         }
         catch (Exception ex)
         {
+            WriteLauncherLog(updateDir, $"Scheduled task exception: {ex.Message}");
             logger.LogWarning(ex, "Could not launch auto-update via Task Scheduler.");
             return false;
         }
     }
 
     private static bool TryLaunchDetachedDirect(
-        string installerPath, string arguments, string workingDir, ILogger logger)
+        string workingDir, string installerPath, string arguments, ILogger logger)
     {
         var cmdLine = $"\"{installerPath}\" {arguments}";
         var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
@@ -144,7 +166,9 @@ public static class AutoUpdateLauncher
                     installerPath, cmdLine, IntPtr.Zero, IntPtr.Zero, false,
                     flags, IntPtr.Zero, workingDir, ref si, out pi))
             {
-                logger.LogError(new Win32Exception(Marshal.GetLastWin32Error()),
+                var fallbackErr = Marshal.GetLastWin32Error();
+                WriteLauncherLog(workingDir, $"CreateProcessW failed (breakaway={err}, fallback={fallbackErr}).");
+                logger.LogError(new Win32Exception(fallbackErr),
                     "Direct detached CreateProcess failed for {InstallerPath} (breakaway error {BreakawayError}).",
                     installerPath, err);
                 return false;
@@ -153,8 +177,22 @@ public static class AutoUpdateLauncher
 
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+        WriteLauncherLog(workingDir, $"Detached CreateProcessW started pid={pi.dwProcessId}.");
         logger.LogInformation("Detached direct auto-update installer started for {InstallerPath}.", installerPath);
         return true;
+    }
+
+    private static void WriteLauncherLog(string updateDir, string message)
+    {
+        try
+        {
+            var path = Path.Combine(updateDir, "launcher.log");
+            File.AppendAllText(path, $"[{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z] {message}{Environment.NewLine}");
+        }
+        catch
+        {
+            // Best-effort diagnostics only.
+        }
     }
 
     private static (int ExitCode, string Output) RunShortProcess(string fileName, string arguments)

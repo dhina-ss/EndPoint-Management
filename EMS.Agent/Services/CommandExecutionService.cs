@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using EMS.Agent.Configuration;
 using EMS.Agent.Helpers;
@@ -73,6 +74,25 @@ public class CommandExecutionService : ICommandExecutionService
 
         try
         {
+            if (IsSelfAgentInstaller(tempPath, command.PackageKind, command.TargetAppName))
+            {
+                var updatesDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "EMS.Agent", "updates");
+                Directory.CreateDirectory(updatesDir);
+
+                var stagedPath = Path.Combine(updatesDir, $"TheLanceEMSSetup-pushed-{packageId:N}.exe");
+                File.Move(tempPath, stagedPath, overwrite: true);
+
+                _logger.LogInformation(
+                    "Detected self-update agent installer for command {CommandId}; launching detached via AutoUpdateLauncher.",
+                    command.Id);
+
+                return AutoUpdateLauncher.Launch(stagedPath, _logger, command.SilentArgs)
+                    ? CommandExecutionResult.Ok("Agent self-update installer launched in detached updater.")
+                    : CommandExecutionResult.Fail("Could not launch the agent self-update installer.");
+            }
+
             return await InstallerRunHelper.RunAsync(
                 command.PackageKind ?? string.Empty, tempPath, command.SilentArgs,
                 _timeout, _logger, cancellationToken);
@@ -81,12 +101,55 @@ public class CommandExecutionService : ICommandExecutionService
         {
             try
             {
-                File.Delete(tempPath);
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
             }
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "Could not delete temp installer {Path}.", tempPath);
             }
         }
+    }
+
+    internal static bool IsSelfAgentInstaller(string filePath, string? packageKind, string? targetAppName)
+    {
+        if (string.Equals(packageKind, "msi", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (IsSelfAgentName(targetAppName))
+        {
+            return true;
+        }
+
+        try
+        {
+            if (!File.Exists(filePath))
+            {
+                return false;
+            }
+
+            var info = FileVersionInfo.GetVersionInfo(filePath);
+            return IsSelfAgentName(info.ProductName) || IsSelfAgentName(info.FileDescription);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsSelfAgentName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        return value.Contains("The Lance Endpoint", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("TheLanceEMSSetup", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("EMSAgentSetup", StringComparison.OrdinalIgnoreCase);
     }
 }
