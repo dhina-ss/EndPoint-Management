@@ -70,5 +70,6 @@ public class DeviceCollectorServiceTests
         public string? SessionBootId() => null;
         public string? LicenseKey() => null;
         public void Activate(string activatedBy, string? licenseKey = null) { }
+        public void ClearSessionSignIn() { }
     }
 }

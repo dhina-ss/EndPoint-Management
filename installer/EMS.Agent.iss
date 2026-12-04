@@ -462,6 +462,9 @@ begin
   Exec(ExpandConstant('{sys}\netsh.exe'),
     'advfirewall firewall delete rule name="TheLanceEndpoint-Allow-DNS"',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\netsh.exe'),
+    'advfirewall firewall delete rule name="TheLanceEndpoint-Allow-DNS-TCP"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   // Clear the block-page browser proxy for the user running the uninstall.
   Exec(ExpandConstant('{sys}\reg.exe'),
     'add "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v ProxyEnable /t REG_DWORD /d 0 /f',

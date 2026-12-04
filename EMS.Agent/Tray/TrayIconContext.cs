@@ -67,10 +67,24 @@ public sealed class TrayIconContext : ApplicationContext
     {
         // Require-sign-in-each-startup: when this boot hasn't signed in yet,
         // pop the login window. Re-prompt only after a previous prompt was
-        // closed (don't spawn a new window every tick).
-        if (NeedsSessionLogin() && (_loginProcess is null || _loginProcess.HasExited))
+        // closed (don't spawn a new window every tick). If sign-in completed
+        // elsewhere (e.g. via the browser login page), close the dialog.
+        var needsLogin = NeedsSessionLogin();
+        if (needsLogin)
         {
-            _loginProcess = LaunchActivation();
+            if (_loginProcess is null || _loginProcess.HasExited)
+            {
+                _loginProcess = LaunchActivation();
+            }
+        }
+        else if (_loginProcess is not null)
+        {
+            if (!_loginProcess.HasExited)
+            {
+                try { _loginProcess.Kill(); } catch { /* best-effort */ }
+            }
+            _loginProcess.Dispose();
+            _loginProcess = null;
         }
 
         var activated = IsActivated();

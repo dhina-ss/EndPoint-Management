@@ -29,4 +29,12 @@ public interface IActivationStore
     /// with the require-login-each-startup policy to detect a new power-on.
     /// </summary>
     string? SessionBootId();
+
+    /// <summary>
+    /// Clears the recorded session sign-in (without un-enrolling the device)
+    /// so the next check under "require sign-in every startup" demands a fresh
+    /// sign-in. Called on Windows shutdown (including Fast Startup) and when
+    /// the policy is switched on.
+    /// </summary>
+    void ClearSessionSignIn();
 }

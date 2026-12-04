@@ -62,6 +62,26 @@ public class ActivationStore : IActivationStore
         }
     }
 
+    public void ClearSessionSignIn()
+    {
+        try
+        {
+            var document = ReadDocument();
+            if (document is null || string.IsNullOrEmpty(document.SessionBootId))
+            {
+                return;
+            }
+
+            document.SessionBootId = null;
+            UserWritableFile.WriteAllText(_filePath, JsonSerializer.Serialize(document, SerializerOptions));
+            _logger.LogInformation("Cleared session sign-in; fresh sign-in will be required.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not clear session sign-in in {Path}.", _filePath);
+        }
+    }
+
     private static string DefaultFilePath() => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
         "EMS.Agent", "activation.json");

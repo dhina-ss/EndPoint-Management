@@ -179,6 +179,15 @@ if (args.Contains("--usage-tracker"))
     trackerBuilder.Logging.AddProvider(new FileLoggerProvider(logFilePath));
 
     trackerBuilder.Services.AddAgentServices(trackerBuilder.Configuration);
+    trackerBuilder.Services.AddHttpClient<IActivationLoginService, ActivationLoginService>((sp, client) =>
+    {
+        var settings = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EMS.Agent.Configuration.ApiSettings>>().Value;
+        if (!string.IsNullOrWhiteSpace(settings.BaseUrl))
+        {
+            client.BaseAddress = new Uri(settings.BaseUrl);
+        }
+        client.Timeout = TimeSpan.FromSeconds(settings.TimeoutSeconds);
+    }).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { UseProxy = false });
     trackerBuilder.Services.AddHostedService<AppUsageWorker>();
     // Locks the workstation after the tenant's inactivity time and, if the user
     // does not return within the alert window, has the server email their manager.

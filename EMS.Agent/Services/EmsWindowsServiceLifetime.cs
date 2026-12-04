@@ -62,7 +62,17 @@ public sealed class EmsWindowsServiceLifetime : WindowsServiceLifetime
 
     protected override void OnShutdown()
     {
-        _logger.LogInformation("SCM shutdown event; reporting shutdown.");
+        _logger.LogInformation("SCM shutdown event; clearing session sign-in and reporting shutdown.");
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            scope.ServiceProvider.GetRequiredService<IActivationStore>().ClearSessionSignIn();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not clear session sign-in during shutdown.");
+        }
+
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));

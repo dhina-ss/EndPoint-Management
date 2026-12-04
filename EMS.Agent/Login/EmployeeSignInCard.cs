@@ -41,16 +41,25 @@ internal sealed class EmployeeSignInCard
         form.StartPosition = FormStartPosition.CenterScreen;
         form.MaximizeBox = false;
         form.MinimizeBox = false;
-        form.ClientSize = new Size(380, 290);
+        form.ClientSize = new Size(380, 355);
         form.Font = new Font("Segoe UI", 9F);
+        form.BackColor = Color.White;
         form.TopMost = topMost;
+
+        var logo = new PictureBox
+        {
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Location = new Point(155, 14),
+            Size = new Size(70, 56),
+        };
+        try { logo.Image = BrandingAssets.Logo(); } catch { /* non-fatal */ }
 
         var heading = new Label
         {
             Text = headingText,
             Font = new Font("Segoe UI", 12F, FontStyle.Bold),
             AutoSize = true,
-            Location = new Point(20, 18),
+            Location = new Point(20, 78),
         };
 
         var subheading = new Label
@@ -58,7 +67,7 @@ internal sealed class EmployeeSignInCard
             Text = subheadingText,
             ForeColor = SystemColors.GrayText,
             AutoSize = false,
-            Location = new Point(20, 46),
+            Location = new Point(20, 106),
             Size = new Size(340, 36),
         };
 
@@ -66,11 +75,11 @@ internal sealed class EmployeeSignInCard
         {
             Text = "Employee code or email address",
             AutoSize = true,
-            Location = new Point(20, 88),
+            Location = new Point(20, 150),
         };
         _identifierBox = new TextBox
         {
-            Location = new Point(20, 108),
+            Location = new Point(20, 170),
             Size = new Size(340, 24),
         };
 
@@ -78,11 +87,11 @@ internal sealed class EmployeeSignInCard
         {
             Text = "Password",
             AutoSize = true,
-            Location = new Point(20, 142),
+            Location = new Point(20, 204),
         };
         _passwordBox = new TextBox
         {
-            Location = new Point(20, 162),
+            Location = new Point(20, 224),
             Size = new Size(340, 24),
             PasswordChar = '●',
         };
@@ -90,7 +99,7 @@ internal sealed class EmployeeSignInCard
         _statusLabel = new Label
         {
             AutoSize = false,
-            Location = new Point(20, 194),
+            Location = new Point(20, 256),
             Size = new Size(340, 34),
             ForeColor = Color.Firebrick,
         };
@@ -98,7 +107,7 @@ internal sealed class EmployeeSignInCard
         _submitButton = new Button
         {
             Text = submitButtonText,
-            Location = new Point(20, 234),
+            Location = new Point(20, 298),
             Size = new Size(340, 36),
             FlatStyle = FlatStyle.System,
         };
@@ -108,6 +117,7 @@ internal sealed class EmployeeSignInCard
 
         form.Controls.AddRange(new Control[]
         {
+            logo,
             heading,
             subheading,
             identifierLabel,

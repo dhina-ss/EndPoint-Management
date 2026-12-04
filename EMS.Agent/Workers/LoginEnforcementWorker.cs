@@ -32,7 +32,7 @@ public class LoginEnforcementWorker : BackgroundService
             while (!stoppingToken.IsCancellationRequested)
             {
                 Evaluate();
-                await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
+                await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
             }
         }
         catch (OperationCanceledException)

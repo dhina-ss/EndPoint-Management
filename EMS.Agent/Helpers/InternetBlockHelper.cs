@@ -17,15 +17,18 @@ public static class InternetBlockHelper
 {
     private const string AgentRuleName = "TheLanceEndpoint-Allow-Agent";
     private const string DnsRuleName = "TheLanceEndpoint-Allow-DNS";
+    private const string DnsTcpRuleName = "TheLanceEndpoint-Allow-DNS-TCP";
 
     /// <summary>Blocks all outbound traffic except the agent and DNS.</summary>
     public static void Block(ILogger logger)
     {
         var exe = Environment.ProcessPath ?? string.Empty;
 
-        // Default all profiles to block outbound; allow rules below are the
-        // only exceptions (loopback traffic bypasses the firewall entirely, so
-        // a localhost server keeps working).
+        // Ensure Windows Defender Firewall is active across all profiles, then
+        // set default outbound to block; allow rules below are the only
+        // exceptions (loopback traffic bypasses the firewall entirely, so
+        // the localhost login/block server keeps working).
+        Netsh("advfirewall set allprofiles state on", logger);
         Netsh("advfirewall set allprofiles firewallpolicy blockinbound,blockoutbound", logger);
 
         Netsh($"advfirewall firewall delete rule name=\"{AgentRuleName}\"", logger, ignoreError: true);
@@ -39,6 +42,10 @@ public static class InternetBlockHelper
         Netsh($"advfirewall firewall add rule name=\"{DnsRuleName}\" dir=out action=allow " +
               "protocol=UDP remoteport=53 enable=yes profile=any", logger);
 
+        Netsh($"advfirewall firewall delete rule name=\"{DnsTcpRuleName}\"", logger, ignoreError: true);
+        Netsh($"advfirewall firewall add rule name=\"{DnsTcpRuleName}\" dir=out action=allow " +
+              "protocol=TCP remoteport=53 enable=yes profile=any", logger);
+
         logger.LogInformation("Internet access blocked pending sign-in.");
     }
 
@@ -48,6 +55,7 @@ public static class InternetBlockHelper
         Netsh("advfirewall set allprofiles firewallpolicy blockinbound,allowoutbound", logger);
         Netsh($"advfirewall firewall delete rule name=\"{AgentRuleName}\"", logger, ignoreError: true);
         Netsh($"advfirewall firewall delete rule name=\"{DnsRuleName}\"", logger, ignoreError: true);
+        Netsh($"advfirewall firewall delete rule name=\"{DnsTcpRuleName}\"", logger, ignoreError: true);
         logger.LogInformation("Internet access restored.");
     }
 

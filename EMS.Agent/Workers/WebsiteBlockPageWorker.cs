@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using EMS.Agent.Helpers;
 using EMS.Agent.Services;
 
 namespace EMS.Agent.Workers;
@@ -32,6 +33,12 @@ public sealed class WebsiteBlockPageWorker : BackgroundService
             if (!_certs.EnsureReady())
             {
                 _logger.LogWarning("Block-page CA unavailable; HTTPS block pages will show a browser error instead.");
+            }
+            else
+            {
+                // Allow the per-user tracker's BlockPageServer to read block-ca.pfx
+                // so HTTPS sites also render The Lance login page while blocked.
+                ProgramDataPermissions.EnsureUserWritable(_logger);
             }
 
             _server = new WebsiteBlockServer(_logger, _certs);

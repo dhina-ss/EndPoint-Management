@@ -40,17 +40,24 @@ public class ActivationGate : IActivationGate
 
     /// <summary>
     /// True when the recorded sign-in belongs to the current power-on session.
-    /// If the boot id can't be read, fail safe by treating the session as
-    /// signed-in (don't lock the user out over a transient WMI read failure).
+    /// An explicitly cleared boot id (from shutdown or policy enablement) always
+    /// requires a fresh sign-in. If the OS boot id can't be read while a boot id
+    /// is recorded, fail safe by treating the session as signed-in.
     /// </summary>
     private bool SignedInThisSession()
     {
+        var sessionBootId = _activationStore.SessionBootId();
+        if (string.IsNullOrEmpty(sessionBootId))
+        {
+            return false;
+        }
+
         var currentBootId = SystemInfoHelper.GetBootId();
         if (currentBootId is null)
         {
             return true;
         }
 
-        return string.Equals(_activationStore.SessionBootId(), currentBootId, StringComparison.Ordinal);
+        return string.Equals(sessionBootId, currentBootId, StringComparison.Ordinal);
     }
 }

@@ -27,17 +27,21 @@ public sealed class BlockCertificateService
         "EMS.Agent", "block-ca.pfx");
 
     private readonly ILogger _logger;
+    private readonly bool _readOnly;
     private readonly object _sync = new();
     private X509Certificate2? _ca;
     private readonly ConcurrentDictionary<string, X509Certificate2> _leafCache = new(StringComparer.OrdinalIgnoreCase);
 
-    public BlockCertificateService(ILogger logger)
+    public BlockCertificateService(ILogger logger, bool readOnly = false)
     {
         _logger = logger;
+        _readOnly = readOnly;
     }
 
     /// <summary>
     /// Loads (or creates) the CA and ensures it is trusted by the machine.
+    /// In read-only mode (per-user tracker process), loads the existing CA
+    /// file created by the SYSTEM service without modifying machine state.
     /// Returns false if the CA could not be established, in which case HTTPS
     /// block pages are unavailable (the site is still blocked, just unbranded).
     /// </summary>
@@ -47,6 +51,12 @@ public sealed class BlockCertificateService
         {
             try
             {
+                if (_readOnly)
+                {
+                    _ca ??= TryLoadReadOnlyCa();
+                    return _ca is not null;
+                }
+
                 _ca ??= LoadOrCreateCa();
                 EnsureTrusted(_ca);
                 return true;
@@ -56,6 +66,28 @@ public sealed class BlockCertificateService
                 _logger.LogWarning(ex, "Could not establish the block-page certificate authority.");
                 return false;
             }
+        }
+    }
+
+    private X509Certificate2? TryLoadReadOnlyCa()
+    {
+        var path = CaFilePath;
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var loaded = new X509Certificate2(
+                File.ReadAllBytes(path), (string?)null,
+                X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet);
+            return loaded.NotAfter > DateTime.Now.AddDays(1) && loaded.HasPrivateKey ? loaded : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not read existing block CA in read-only mode.");
+            return null;
         }
     }
 

@@ -18,6 +18,7 @@ public class HeartbeatService : IHeartbeatService
     private readonly ISystemMetricsService _metricsService;
     private readonly IStoreUnlockStore _storeUnlockStore;
     private readonly ILoginPolicyStore _loginPolicyStore;
+    private readonly IActivationStore _activationStore;
     private readonly IAutoUpdateService _autoUpdateService;
     private readonly ILogger<HeartbeatService> _logger;
 
@@ -26,6 +27,7 @@ public class HeartbeatService : IHeartbeatService
         ISystemMetricsService metricsService,
         IStoreUnlockStore storeUnlockStore,
         ILoginPolicyStore loginPolicyStore,
+        IActivationStore activationStore,
         IAutoUpdateService autoUpdateService,
         ILogger<HeartbeatService> logger)
     {
@@ -33,6 +35,7 @@ public class HeartbeatService : IHeartbeatService
         _metricsService = metricsService;
         _storeUnlockStore = storeUnlockStore;
         _loginPolicyStore = loginPolicyStore;
+        _activationStore = activationStore;
         _autoUpdateService = autoUpdateService;
         _logger = logger;
     }
@@ -55,6 +58,8 @@ public class HeartbeatService : IHeartbeatService
 
             ApplyStorePolicy(outcome.StoreGatingEnabled);
 
+            var wasRequireLogin = _loginPolicyStore.RequireLoginEachStartup();
+
             // Persist the sign-in + inactivity + screenshot policy so the per-user
             // tracker / login window (separate processes) can act on it.
             _loginPolicyStore.Set(
@@ -62,6 +67,14 @@ public class HeartbeatService : IHeartbeatService
                 outcome.InactivityLockSeconds,
                 outcome.InactivityAlertSeconds,
                 outcome.ScreenshotIntervalMinutes);
+
+            // When "Require sign-in every startup" is newly turned ON, clear the
+            // current session's sign-in so enforcement (internet block + login
+            // prompt) takes effect immediately on this heartbeat.
+            if (!wasRequireLogin && outcome.RequireLoginEachStartup)
+            {
+                _activationStore.ClearSessionSignIn();
+            }
 
             // Auto-update: check if a newer version is available and trigger detached update
             if (!string.IsNullOrWhiteSpace(outcome.LatestAgentVersion) &&

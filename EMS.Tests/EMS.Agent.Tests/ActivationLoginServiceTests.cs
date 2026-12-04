@@ -145,5 +145,7 @@ public class ActivationLoginServiceTests
             ActivatedByUser = activatedBy;
             LicenseKeyValue = licenseKey;
         }
+
+        public void ClearSessionSignIn() { }
     }
 }

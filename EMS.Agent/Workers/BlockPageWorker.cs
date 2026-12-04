@@ -19,11 +19,15 @@ public class BlockPageWorker : BackgroundService
     private readonly BlockPageServer _server;
     private bool? _active;
 
-    public BlockPageWorker(IActivationGate gate, ILogger<BlockPageWorker> logger)
+    public BlockPageWorker(
+        IActivationGate gate,
+        IActivationStore activationStore,
+        IServiceScopeFactory scopeFactory,
+        ILogger<BlockPageWorker> logger)
     {
         _gate = gate;
         _logger = logger;
-        _server = new BlockPageServer(logger);
+        _server = new BlockPageServer(logger, activationStore, scopeFactory);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -34,7 +38,7 @@ public class BlockPageWorker : BackgroundService
             while (!stoppingToken.IsCancellationRequested)
             {
                 Evaluate();
-                await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+                await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
             }
         }
         catch (OperationCanceledException)
@@ -83,6 +87,7 @@ public class BlockPageWorker : BackgroundService
             _server.Start();
             SystemProxyHelper.SetProxy($"127.0.0.1:{BlockPageServer.Port}", "<local>");
             OpenBrowser($"http://127.0.0.1:{BlockPageServer.Port}/");
+            BlockPageServer.LaunchActivation();
         }
         catch (Exception ex)
         {

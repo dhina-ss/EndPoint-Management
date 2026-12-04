@@ -150,5 +150,6 @@ public class LoginFormsTests
         public string? SessionBootId() => null;
         public string? LicenseKey() => _licenseKey;
         public void Activate(string activatedBy, string? licenseKey = null) { }
+        public void ClearSessionSignIn() { }
     }
 }
